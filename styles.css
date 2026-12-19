@@ -46,8 +46,11 @@ ol{padding-left:24px;margin-top:8px}li{font-size:18px;line-height:1.4;font-weigh
 .al{height:100dvh;max-width:460px;margin:0 auto;overflow:auto;background:radial-gradient(80% 45% at 50% 38%,#f6ff62 0,#e6f75c 50%,#c4f07c 100%);padding:calc(var(--top) + 14px) 16px calc(var(--bot) + 4px);display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:10px;text-align:center}
 .al h1{font-size:clamp(44px,15.5vw,62px)}.al .p{font-size:20px;margin-top:8px}.al .btn{margin:0;min-height:clamp(84px,15.5dvh,132px);font-size:clamp(34px,11vw,46px);border-radius:70px}.al .btn.b{background:var(--k);color:#fff}
 .disc{width:clamp(120px,26dvh,224px);height:clamp(120px,26dvh,224px);border-radius:50%;background:var(--k);color:var(--y);margin:0 auto;display:grid;place-items:center;font-weight:650;font-size:clamp(66px,14.5dvh,124px);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.al .pic svg{width:100%;height:clamp(130px,29dvh,252px)}
 .al.on .disc{animation:pu .5s infinite alternate}@keyframes pu{to{transform:scale(1.07)}}
 .warn .hero{background:var(--y)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media (max-height:720px){.btn{min-height:62px;font-size:22px}.btn.y{min-height:72px;font-size:26px}.opt{min-height:108px}.num{font-size:132px}.chk{min-height:62px;font-size:20px}.card{padding:14px 20px}.week{margin-top:8px}h1.xl{font-size:38px}}
+.hw{width:clamp(110px,42vw,170px);margin:14px 0 auto}.hf{height:clamp(150px,29.5dvh,262px);margin:-4px -4px 14px auto}
+@media (max-height:720px){.hw{width:104px;margin-top:8px}.hf{height:24dvh;margin:-52px 0 8px auto}.btn{min-height:62px;font-size:22px}.btn.y{min-height:72px;font-size:26px}.opt{min-height:108px}.num{font-size:132px}.chk{min-height:62px;font-size:20px}.card{padding:14px 20px}.week{margin-top:8px}h1.xl{font-size:38px}}
 @media print{body{background:#fff}#nav,.np{display:none!important}#app{height:auto;max-width:none}#view{overflow:visible}.hero,.card{background:#fff!important;border-radius:0;padding:8px 0;margin:0}}
+@media (max-height:600px){.hf{height:21dvh;margin-top:-66px}.hero{padding-bottom:12px}.week+p{display:none}#nav button{min-height:52px}}

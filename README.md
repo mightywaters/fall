@@ -11,6 +11,10 @@ A web app that watches phone movement for falls, tipping, leaning, sliding, and 
 3. Go to Settings, then Pages. Choose the `main` branch and save.
 4. Open the https address GitHub gives you on your phone. Motion sensing only works on https.
 
+## Updating from the first version
+
+Upload these files over the old ones. Your log and settings stay on your phone. If the old screens still show, close FALL fully and open it twice.
+
 ## Files
 
 | File | What it does |
