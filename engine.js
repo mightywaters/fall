@@ -1,4 +1,4 @@
-/* FALL motion engine. Pure logic: no screen, no storage. Feed it samples, it reports events.
+/* Fall Less motion engine. Pure logic: no screen, no storage. Feed it samples, it reports events.
    Acceleration is in m/s2 including gravity. Time is in milliseconds. */
 (function (root) {
   "use strict";
@@ -32,12 +32,43 @@
     this.t = 0; this.cand = null; this.quietUntil = 0;
     this.steps = 0; this.lastStep = 0; this.stepGaps = []; this.stepPeaks = []; this.sy = 0; this.sPeak = null; this.bins = [];
     this.lean = 0; this.dirLR = 0; this.dirFB = 0; this.leanSince = 0; this.leanOn = false; this.drift = null; this.driftSince = 0; this.driftOn = false; this.tipSince = 0;
+    this.resting = ""; this.upright = null; this.restSince = 0; this.flat = 0; this.lastFlat = 0; this.topLean = 0; this.moved = 0; this.near20 = 0; this.crossed = 0; this.comeback = false; this.backSince = 0;
     this.sway = 0; this.jolts = 0; this.lastJolt = 0; this.lastStumble = 0; this.stumble = null; this.leans = 0; this.maxLean = 0; this.n = 0;
   };
   /* Learn what upright looks like. Call when the phone is in place. */
   Engine.prototype.calibrate = function (ms) {
+    this.resting = ""; this.comeback = false;
     this.cal = { until: this.t + (ms || 2500), ms: ms || 2500, sum: [0, 0, 0], n: 0, mags: [] };
     this.leanOn = false; this.driftOn = false; this.drift = null; this.driftSince = 0; this.leanSince = 0; this.tipSince = 0;
+  };
+  /* Lying down on purpose. Tipping alarms stop, falls still count, and sitting up is timed. */
+  Engine.prototype.rest = function () {
+    if (!this.upright) return false;
+    this.resting = "waiting"; this.restSince = 0; this.upAgain = 0; this.up0 = null; this.cal = null; this.leanOn = false; this.driftOn = false; this.tipSince = 0; this.leanSince = 0; return true;
+  };
+  Engine.prototype._rest = function (t, dt, u) {
+    var a = angle(u, this.upright);
+    if (this.resting === "waiting") {
+      if (a < 35) { this.restSince = 0; if (!this.upAgain) this.upAgain = t; if (t - this.upAgain > 8000) { this.resting = ""; this.comeback = true; this.backSince = 0; } return; }
+      this.upAgain = 0;
+      if (!this.restSince) this.restSince = t;
+      if (t - this.restSince > 3000) { this.resting = "down"; this.flat = a; this.lastFlat = t; this.emit({ type: "resting", t: t }); }
+      return;
+    }
+    if (a > this.flat - 12) { this.lastFlat = t; this.flat += (a - this.flat) * (dt / (10000 + dt)); }
+    if (a < this.flat * .5) { this.resting = ""; this.comeback = true; this.backSince = 0; this.emit({ type: "rise", t: t, speed: Math.round(Math.max(0, this.flat - 12 - a) / Math.max(.1, (t - this.lastFlat) / 1000)) }); }
+  };
+  /* Cutoffs come from recordings of people lying down and falling: 0.55 seconds from 20 to 58 degrees, and no hit over 1.8 g */
+  Engine.prototype._gentle = function () {
+    if (this.crossed - this.near20 < 550) return false;
+    for (var i = this.h.length - 1; i >= 0 && this.h[i].t > this.near20 - 1000; i--) if (this.h[i].m > 1.8) return false;
+    return true;
+  };
+  /* Still easing backward is usually lying down. Wait until the movement stops before warning about it. */
+  Engine.prototype._reclining = function (t) {
+    if (this.place !== "chest" || this.direction() !== "back") return false;
+    if (this.lean > this.topLean + 2) { this.topLean = this.lean; this.moved = t; }
+    return this.lean > 58 || t - this.moved < 1200;
   };
   Engine.prototype.pause = function (ms) { this.quietUntil = this.t + ms; this.cand = null; this.stumble = null; this.tipSince = 0; this.leanSince = 0; };
 
@@ -66,7 +97,7 @@
     var c = this.cal, i; for (i = 0; i < 3; i++) c.sum[i] += a[i]; c.n++; c.mags.push(m);
     if (t < c.until) return;
     if (std(c.mags) > 0.12) { c.until = t + c.ms; c.sum = [0, 0, 0]; c.n = 0; c.mags = []; this.emit({ type: "holdstill", t: t }); return; }
-    this.up0 = unit(c.sum); this.cal = null;
+    this.up0 = unit(c.sum); this.upright = this.up0; this.cal = null;
     /* Work out forward and left from how the phone is worn. Chest: screen faces out. Chair: screen faces the user. */
     var u = this.up0, z = this.place === "chair" ? -1 : 1, f = Math.abs(u[2]) > 0.8 ? [0, 1, 0] : [0, 0, z], d = dot(f, u);
     f = unit([f[0] - d * u[0], f[1] - d * u[1], f[2] - d * u[2]]);
@@ -78,16 +109,28 @@
     var u = unit(this.g);
     this.dev = angle(u, this.slow);
     this.sway += (this.dev - this.sway) * (dt / (1500 + dt));
-    if (!this.up0) return;
-    this.lean = angle(u, this.up0); if (this.lean > this.maxLean) this.maxLean = this.lean;
+    if (this.resting) { this._rest(t, dt, u); return; }
+    if (!this.up0) {
+      /* Back in the old position after a rest, and holding it: carry on without being asked */
+      if (this.comeback && !this.cal && !this.cand) { if (angle(u, this.upright) < 12) { if (!this.backSince) this.backSince = t; if (t - this.backSince > 3000) { this.up0 = this.upright; this.comeback = false; this.near20 = t; this.emit({ type: "upright", t: t }); } } else this.backSince = 0; }
+      return;
+    }
+    this.lean = angle(u, this.up0);
+    if (this.lean < 20) this.near20 = t; if (this.lean < 58) this.crossed = t; if (this.lean > this.maxLean) this.maxLean = this.lean;
     this.dirLR = dot(u, this.left); this.dirFB = -dot(u, this.fwd);       // + right lean, + forward lean
-    if (this.mode !== "wheelchair" || this.cal || t < this.quietUntil || this.cand) return;
-    var T = this.level.lean;
-    /* Tipped right over, hit or no hit */
-    if (this.lean > 58) { if (!this.tipSince) this.tipSince = t; if (t - this.tipSince > 1500) { this.tipSince = 0; this.pause(6000); var dir = this.direction(); this.up0 = null; this.leanOn = false; this.emit({ type: "tip", t: t, lean: Math.round(this.lean), dir: dir }); return; } }
+    if (this.cal || t < this.quietUntil || this.cand) return;
+    var T = this.level.lean, W = this.mode === "wheelchair";
+    /* Far over, hit or no hit. Falls cross this range in a blink. Lying down takes longer, has no thud, and ends on the back. */
+    if (this.lean > 58 && (W || this.place === "chest")) {
+      if (!this.tipSince) this.tipSince = t;
+      var calm = this.place === "chest" && this._gentle(), dir = this.direction(), held = t - this.tipSince;
+      if (held > 1500 && calm && dir === "back") { this.tipSince = 0; this.resting = "down"; this.flat = angle(u, this.upright); this.lastFlat = t; this.up0 = null; this.leanOn = false; this.leanSince = 0; this.emit({ type: "laydown", t: t }); return; }
+      if (W && held > (calm ? 4500 : 1500)) { this.tipSince = 0; this.pause(6000); this.up0 = null; this.comeback = false; this.leanOn = false; this.emit({ type: "tip", t: t, lean: Math.round(this.lean), dir: dir }); return; }
+    }
     else this.tipSince = 0;
-    if (this.lean > T) { if (!this.leanSince) this.leanSince = t;
-      if (!this.leanOn && t - this.leanSince > 1200) { this.leanOn = true; this.leans++; this.emit({ type: "lean", t: t, lean: Math.round(this.lean), dir: this.direction() }); } }
+    if (!W) return;
+    if (this.lean > T) { if (!this.leanSince) { this.leanSince = t; this.topLean = 0; }
+      if (!this.leanOn && t - this.leanSince > 1200 && !this._reclining(t)) { this.leanOn = true; this.leans++; this.emit({ type: "lean", t: t, lean: Math.round(this.lean), dir: this.direction() }); } }
     else if (this.lean < T * 0.65) { this.leanSince = 0; if (this.leanOn) { this.leanOn = false; this.emit({ type: "leanend", t: t }); } }
     /* Slow slide: a small shift that stays */
     if (!this.drift) this.drift = this.g.slice();
@@ -145,13 +188,13 @@
     var f = { peak: +c.peak.toFixed(2), turn: Math.round(turn), weightless: Math.round(deep), falling: Math.round(part), still: +still.toFixed(3), spin: Math.round(spin) };
     /* Phone dropped: nothing holding it up, so near-total weightlessness for longer than a supported body gives */
     if (this.mode !== "wheelchair" && deep >= 130 && turn < 8 && spin < 100 && part > 380) return false;   // a jump
-    if (deep >= 200 || (deep >= 130 && still < 0.012)) { this.pause(1500); this.lastFallT = c.t; this.up0 = null; this.emit({ type: "drop", t: c.t, f: f }); return true; }
+    if (deep >= 200 || (deep >= 130 && still < 0.012)) { this.pause(1500); this.lastFallT = c.t; this.up0 = null; this.comeback = false; this.emit({ type: "drop", t: c.t, f: f }); return true; }
     var hard = c.peak >= L.impact, walking = still > (turn >= 60 ? 0.45 : 0.16), fall;
     /* A worn phone turns with the body. Sitting turns a pocket phone too, so a pocket needs more proof. */
     if (this.place === "pocket") fall = !walking && ((hard && turn >= L.turn && part >= 90) || (c.peak >= L.strong && turn >= L.turn) );
     else fall = !walking && ((hard && turn >= L.turn) || (c.peak >= L.strong && part >= 120 && turn >= L.turn * .6));
     if (this.up0 && this.mode === "wheelchair" && this.place !== "pocket") { var off = angle(pu, this.up0); f.off = Math.round(off); fall = (hard && off >= L.turn) || (c.peak >= 1.7 && off >= 55); }
-    if (fall) { this.pause(6000); this.lastFallT = c.t; this.up0 = null; this.leanOn = false; this.emit({ type: "fall", t: c.t, f: f }); return true; }
+    if (fall) { this.pause(6000); this.lastFallT = c.t; this.up0 = null; this.comeback = false; this.leanOn = false; this.emit({ type: "fall", t: c.t, f: f }); return true; }
     if (c.peak > 1.9 && this.mode === "wheelchair") { this.jolts++; this.lastJolt = c.t; this.emit({ type: "jolt", t: c.t, f: f }); }
     return false;
   };
